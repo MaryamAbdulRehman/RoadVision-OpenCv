@@ -1,30 +1,14 @@
-
-import streamlit as st
-import json
-import csv
-import zipfile
+﻿import csv
 import io
-import pandas as pd
-
-from pathlib import Path
+import json
+import zipfile
 from collections import Counter
 from datetime import datetime
+from pathlib import Path
 
+import pandas as pd
+import streamlit as st
 
-# -----------------------------------------
-# 1. Configure Streamlit
-# -----------------------------------------
-
-st.set_page_config(
-    page_title="RoadVision-AI",
-    page_icon="🚦",
-    layout="wide"
-)
-
-
-# -----------------------------------------
-# 2. Project paths
-# -----------------------------------------
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -33,6 +17,8 @@ EVIDENCE_DIR = BASE_DIR / "outputs" / "cctv_evidence"
 REPORT_PATH = EVIDENCE_DIR / "evidence_report.json"
 
 CSV_PATH = EVIDENCE_DIR / "vehicle_evidence.csv"
+
+DENSITY_CSV_PATH = BASE_DIR / "outputs" / "traffic_density_history.csv"
 
 
 # -----------------------------------------
@@ -57,7 +43,7 @@ def load_evidence_report():
 
 
 # -----------------------------------------
-# 4. Load CSV records
+# 4. Load vehicle CSV records
 # -----------------------------------------
 
 def load_vehicle_records():
@@ -86,7 +72,36 @@ def load_vehicle_records():
 
 
 # -----------------------------------------
-# 5. Load evidence images
+# 5. Load frame-wise traffic density history
+# -----------------------------------------
+
+def load_density_history():
+
+    if not DENSITY_CSV_PATH.exists():
+        return []
+
+    try:
+
+        with open(
+            DENSITY_CSV_PATH,
+            "r",
+            encoding="utf-8-sig",
+            newline=""
+        ) as file:
+
+            reader = csv.DictReader(file)
+
+            return list(reader)
+
+    except (OSError, csv.Error) as error:
+
+        st.error(f"Could not read traffic density history: {error}")
+
+        return []
+
+
+# -----------------------------------------
+# 6. Load evidence images
 # -----------------------------------------
 
 def get_evidence_images():
@@ -101,7 +116,7 @@ def get_evidence_images():
 
 
 # -----------------------------------------
-# 6. Create ZIP archive
+# 7. Create ZIP archive
 # -----------------------------------------
 
 def create_evidence_zip():
@@ -127,7 +142,7 @@ def create_evidence_zip():
 
 
 # -----------------------------------------
-# 7. Download data functions
+# 8. Download data functions
 # -----------------------------------------
 
 def get_csv_download_data():
@@ -147,7 +162,7 @@ def get_report_download_data():
 
 
 # -----------------------------------------
-# 8. Analytics helper functions
+# 9. Analytics helper functions
 # -----------------------------------------
 
 def get_class_counts(records):
@@ -265,16 +280,18 @@ def get_confidence_distribution(values):
 
 
 # -----------------------------------------
-# 9. Load project data
+# 10. Load project data
 # -----------------------------------------
 
 report = load_evidence_report()
 
 vehicle_records = load_vehicle_records()
 
+density_records = load_density_history()
+
 
 # -----------------------------------------
-# 10. Main heading
+# 11. Main heading
 # -----------------------------------------
 
 st.title("🚦 RoadVision-AI")
@@ -287,7 +304,7 @@ st.divider()
 
 
 # -----------------------------------------
-# 11. Sidebar navigation
+# 12. Sidebar navigation
 # -----------------------------------------
 
 st.sidebar.title("Navigation")
@@ -310,7 +327,7 @@ st.sidebar.caption("Computer Vision Project")
 
 
 # -----------------------------------------
-# 12. Dashboard overview
+# 13. Dashboard overview
 # -----------------------------------------
 
 if selected_page == "Dashboard":
@@ -378,7 +395,7 @@ if selected_page == "Dashboard":
 
 
 # -----------------------------------------
-# 13. Vehicle Detection page
+# 14. Vehicle Detection page
 # -----------------------------------------
 
 elif selected_page == "Vehicle Detection":
@@ -456,7 +473,7 @@ elif selected_page == "Vehicle Detection":
 
         st.divider()
 
-        st.header("🔍 Vehicle Evidence Viewer")
+        st.header("🔎 Vehicle Evidence Viewer")
 
         vehicle_ids = sorted(
             {
@@ -508,7 +525,7 @@ elif selected_page == "Vehicle Detection":
                     }
                     for record in selected_vehicle_records
                 ],
-                use_container_width=True,
+                width="stretch",
                 hide_index=True
             )
 
@@ -558,7 +575,7 @@ elif selected_page == "Vehicle Detection":
                         st.image(
                             str(selected_image_path),
                             caption=selected_image_name,
-                            use_container_width=True
+                            width="stretch"
                         )
 
                         st.download_button(
@@ -642,13 +659,13 @@ elif selected_page == "Vehicle Detection":
                 }
                 for record in filtered_records
             ],
-            use_container_width=True,
+            width="stretch",
             hide_index=True
         )
 
 
 # -----------------------------------------
-# 14. Traffic Analytics page
+# 15. Traffic Analytics page
 # -----------------------------------------
 
 elif selected_page == "Traffic Analytics":
@@ -656,12 +673,13 @@ elif selected_page == "Traffic Analytics":
     st.header("📊 Traffic Analytics Dashboard")
 
     st.write(
-        "Analyze vehicle evidence records generated from CCTV footage."
+        "Analyze vehicle evidence records and frame-wise traffic density "
+        "generated from CCTV footage."
     )
 
     if not vehicle_records:
 
-        st.warning("No vehicle records available for analytics.")
+        st.warning("No vehicle evidence records available for analytics.")
 
     else:
 
@@ -826,29 +844,206 @@ elif selected_page == "Traffic Analytics":
 
                 st.dataframe(
                     frame_chart_data,
-                    use_container_width=True
+                    width="stretch"
                 )
 
         else:
 
             st.info("No valid frame numbers found.")
 
-        # Traffic density limitation
+        # Frame-wise traffic density history
 
         st.divider()
 
-        st.subheader("5. Traffic Density Analysis")
+        st.subheader("5. Frame-wise Traffic Density History")
 
-        st.info(
-            "Exact traffic density requires frame-wise active vehicle counts. "
-            "The current evidence CSV contains selected vehicle evidence records, "
-            "not every active vehicle in every frame. Therefore, density is not "
-            "calculated from these records."
+        st.write(
+            "This section uses the separate traffic_density_history.csv file. "
+            "It shows the active vehicle IDs reported by the tracker in each frame."
         )
+
+        if not density_records:
+
+            st.warning(
+                "Traffic density history was not found. "
+                "Run python traffic_density.py to generate "
+                "outputs/traffic_density_history.csv."
+            )
+
+        else:
+
+            # Convert CSV values into numeric data for correct chart ordering.
+            density_data = pd.DataFrame(density_records)
+
+            required_columns = [
+                "Frame_Number",
+                "Timestamp",
+                "Active_Vehicles",
+                "Traffic_Status"
+            ]
+
+            missing_columns = [
+                column
+                for column in required_columns
+                if column not in density_data.columns
+            ]
+
+            if missing_columns:
+
+                st.error(
+                    "Traffic density CSV is missing these columns: "
+                    + ", ".join(missing_columns)
+                )
+
+            else:
+
+                density_data["Frame_Number"] = pd.to_numeric(
+                    density_data["Frame_Number"],
+                    errors="coerce"
+                )
+
+                density_data["Timestamp"] = pd.to_numeric(
+                    density_data["Timestamp"],
+                    errors="coerce"
+                )
+
+                density_data["Active_Vehicles"] = pd.to_numeric(
+                    density_data["Active_Vehicles"],
+                    errors="coerce"
+                )
+
+                density_data = density_data.dropna(
+                    subset=[
+                        "Frame_Number",
+                        "Timestamp",
+                        "Active_Vehicles"
+                    ]
+                )
+
+                density_data = density_data.sort_values(
+                    by="Frame_Number"
+                )
+
+                if density_data.empty:
+
+                    st.warning(
+                        "No valid frame-wise traffic density records were found."
+                    )
+
+                else:
+
+                    # Traffic density summary metrics.
+                    total_density_frames = len(density_data)
+
+                    average_active = density_data[
+                        "Active_Vehicles"
+                    ].mean()
+
+                    maximum_active = int(
+                        density_data["Active_Vehicles"].max()
+                    )
+
+                    density_col1, density_col2, density_col3 = st.columns(3)
+
+                    with density_col1:
+                        st.metric(
+                            "Frames Analyzed",
+                            total_density_frames
+                        )
+
+                    with density_col2:
+                        st.metric(
+                            "Average Active Vehicles",
+                            f"{average_active:.1f}"
+                        )
+
+                    with density_col3:
+                        st.metric(
+                            "Maximum Active Vehicles",
+                            maximum_active
+                        )
+
+                    st.divider()
+
+                    # Active vehicles per frame line chart.
+                    st.subheader("Active Vehicles per Video Frame")
+
+                    active_chart_data = density_data[
+                        ["Frame_Number", "Active_Vehicles"]
+                    ].copy()
+
+                    active_chart_data = active_chart_data.set_index(
+                        "Frame_Number"
+                    )
+
+                    st.line_chart(
+                        active_chart_data,
+                        x_label="Video Frame Number",
+                        y_label="Active Vehicles"
+                    )
+
+                    # Count how many frames belong to each density category.
+                    st.subheader("Traffic Density Distribution")
+
+                    status_order = [
+                        "Low Traffic",
+                        "Medium Traffic",
+                        "High Traffic"
+                    ]
+
+                    status_counts = (
+                        density_data["Traffic_Status"]
+                        .value_counts()
+                        .reindex(status_order, fill_value=0)
+                    )
+
+                    st.bar_chart(
+                        status_counts,
+                        x_label="Traffic Status",
+                        y_label="Number of Frames"
+                    )
+
+                    # Show the actual frame-wise history.
+                    st.subheader("Traffic Density History Records")
+
+                    display_density_data = density_data.rename(
+                        columns={
+                            "Frame_Number": "Frame Number",
+                            "Timestamp": "Timestamp (seconds)",
+                            "Active_Vehicles": "Active Vehicles",
+                            "Traffic_Status": "Traffic Status"
+                        }
+                    )
+
+                    st.dataframe(
+                        display_density_data,
+                        width="stretch",
+                        hide_index=True
+                    )
+
+                    # Allow downloading the same history from the dashboard.
+                    if DENSITY_CSV_PATH.exists():
+
+                        st.download_button(
+                            label="Download Traffic Density History CSV",
+                            data=DENSITY_CSV_PATH.read_bytes(),
+                            file_name="traffic_density_history.csv",
+                            mime="text/csv",
+                            key="download_traffic_density_history"
+                        )
+
+                    st.caption(
+                        "Note: Active vehicle counts are based on YOLO detections "
+                        "and CentroidTracker IDs. Occlusion, missed detections and "
+                        "ID changes can affect the count. Low/Medium/High labels "
+                        "use this project's thresholds: Low ≤ 5, Medium ≤ 12, "
+                        "High > 12; they are not calibrated traffic-engineering "
+                        "standards."
+                    )
 
 
 # -----------------------------------------
-# 15. Evidence Reports page
+# 16. Evidence Reports page
 # -----------------------------------------
 
 elif selected_page == "Evidence Reports":
@@ -962,7 +1157,7 @@ elif selected_page == "Evidence Reports":
                 st.image(
                     str(image_path),
                     caption=image_path.name,
-                    use_container_width=True
+                    width="stretch"
                 )
 
     # Evidence download center
@@ -1039,5 +1234,5 @@ elif selected_page == "Evidence Reports":
 
 
 # -----------------------------------------
-# 16. End of dashboard
+# 17. End of dashboard
 # -----------------------------------------
